@@ -3,7 +3,7 @@ window.DemoHomey = (() => {
   const num = (title, value, units, extra = {}) => ({ type: 'number', title, value, units, setable: false, ...extra });
   const zones = {
     z1: { name: 'Opholdsstue' }, z2: { name: 'Køkken' }, z3: { name: 'Primært soveværelse' }, z4: { name: 'Gang' },
-    z5: { name: 'Børneværelse' }, z6: { name: 'Kontor' }, z7: { name: 'Badeværelse' }, z8: { name: 'Toilet' }, z9: { name: 'Hjem' },
+    z5: { name: 'Børneværelse' }, z6: { name: 'Kontor' }, z7: { name: 'Badeværelse' }, z8: { name: 'Toilet' }, z9: { name: 'Hjem' }, z10: { name: 'Garden' },
   };
   const light = (id, name, zone, on, dim, cls = 'light') => ({
     id, name, zone, class: cls, available: true,
@@ -50,9 +50,11 @@ window.DemoHomey = (() => {
     thermo('t1', 'Stue', 'z1', 21.8, 22), thermo('t2', 'Soveværelse', 'z3', 19.1, 19), thermo('t3', 'Værelse nummer to', 'z5', 20.6, 21),
     thermo('t4', 'Værelse nummer et', 'z9', 20.2, 20), thermo('t5', 'Forældrebadeværelse', 'z7', 22.4, 23), thermo('t6', 'Badeværelse', 'z8', 21.9, 22),
     thermo('t7', 'Kontor lille', 'z6', 20.8, 21), thermo('t8', 'Gang', 'z4', 20.1, 20),
-    light('l1', 'TRÅDFRI Dimmable Transformer', 'z3', true, 0.6), light('l2', 'JETSTRÖM loftslampe', 'z3', false, 0.8),
-    light('l3', 'Bedroom light', 'z3', false, null, 'socket'), light('l4', 'KAJPLATS GU10', 'z7', false, 0.7),
-    light('l5', 'BoxDIMZ', 'z9', false, 0.5), light('l6', 'Shelly Outdoorlight', 'z4', true, null),
+    light('l1', 'TRÅDFRI Dimmable Transformer', 'z3', true, 1), light('l2', 'JETSTRÖM loftslampe', 'z3', false, 0.8),
+    light('l3', 'Bedroom light', 'z3', true, null, 'socket'), light('l4', 'KAJPLATS GU10', 'z7', false, 0.7),
+    light('l5', 'Køkken Spots', 'z2', true, 0.77), light('l6', 'Gang Spots', 'z4', true, 0.81), light('l7', 'Bryggers Spots', 'z4', false, 0.5),
+    light('l8', 'Outdoor light', 'z10', true, null), light('l9', 'GRILLPLATS Plug (Sofa Lamp)', 'z1', true, null, 'socket'),
+    light('l10', 'GRILLPLATS Plug (Christmas light)', 'z10', true, null, 'socket'),
     speaker('sp1', 'Stue', 'z1', true, 'Kind of Blue — So What', 'Miles Davis', 0.28),
     speaker('sp2', 'Køkken', 'z2', false, '', '', 0.4), speaker('sp3', 'Kontor', 'z6', false, '', '', 0.2),
     speaker('cc', 'Stue', 'z1', false, '', '', 0.5, 'homey:app:com.google.chromecast:chromecast'),
@@ -87,6 +89,16 @@ window.DemoHomey = (() => {
       if (cap === 'dim' && value > 0 && devices[id].capabilitiesObj.onoff) devices[id].capabilitiesObj.onoff.value = true;
       return wait(null);
     },
+    actionCards: () => wait({}),
+    cardOptions: () => wait([{ id: '1', name: 'DR P3' }, { id: '2', name: 'DR P4 Østjylland' }, { id: '3', name: 'Morgenmusik' }]),
+    runCard: (cardId, args) => {
+      const c = devices[cardId.split(':')[2]].capabilitiesObj;
+      c.speaker_playing.value = true; c.speaker_track.value = args.favorite.name; c.speaker_artist.value = 'Radio';
+      return wait(null);
+    },
+    // Opdigtede priser med en typisk døgnkurve
+    prices: (day) => wait([.62, .58, .55, .54, .56, .63, .78, .96, 1.02, .9, .76, .68, .64, .62, .66, .74, .9, 1.12, 1.2, 1.08, .92, .82, .74, .66]
+      .map((v, h) => ({ DKK_per_kWh: v, time_start: new Date(`${day}T${String(h).padStart(2, '0')}:00:00`).toISOString(), time_end: new Date(new Date(`${day}T${String(h).padStart(2, '0')}:00:00`).getTime() + 36e5).toISOString() }))),
     setMood: () => wait(null), trigger: () => wait(null),
   };
 })();

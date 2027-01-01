@@ -11,7 +11,7 @@
   const NIGHT_FROM = 22, NIGHT_TO = 6, DIM_AFTER_MS = 60000;
 
   const defaults = {
-    address: '', token: '', demo: false, night: true,
+    address: '', token: '', demo: false, night: true, markup: 0,
     pick: { climate: null, lights: null, speakers: null, appliances: null, moods: null, flows: null },
   };
   let cfg = load();
@@ -75,6 +75,14 @@
     setMood: (id) => http('POST', `/api/manager/moods/mood/${id}/set`, {}),
     trigger: (kind, id) => http('POST', `/api/manager/flow/${kind === 'adv' ? 'advancedflow' : 'flow'}/${id}/trigger`, {}),
   };
+  // Flow-kort på en enhed: kort-id er "homey:device:<id>:<kort>", og uri er de tre første led.
+  const cardPath = (cardId) => `/api/manager/flow/flowcardaction/${encodeURIComponent(cardId.split(':', 3).join(':'))}/${encodeURIComponent(cardId)}`;
+  Object.assign(realApi, {
+    actionCards: () => http('GET', '/api/manager/flow/flowcardaction/'),
+    cardOptions: (cardId, arg) => http('GET', `${cardPath(cardId)}/autocomplete?name=${encodeURIComponent(arg)}&query=`),
+    runCard: (cardId, args) => http('POST', `${cardPath(cardId)}/run`, { args }),
+    prices: (day) => ElPris.fetchDay(day),
+  });
   const api = () => (cfg.demo ? window.DemoHomey : realApi);
 
   // ---------- State ----------
@@ -95,7 +103,7 @@
   const isSpeaker = (d) => d.class === 'speaker' || has(d, 'speaker_playing');
   const isSonos = (d) => /sonos/i.test(driverOf(d));
   const isLight = (d) => !isSpeaker(d) && (d.class === 'light' || d.virtualClass === 'light' ||
-    (d.class === 'socket' && /light|lys|lampe/i.test(d.name)));
+    (d.class === 'socket' && /light|lys|lamp/i.test(d.name)));
   const isVent = (d) => /komfovent|ventilat/i.test(d.name) || ['fan', 'airtreatment', 'airpurifier', 'dehumidifier', 'humidifier'].includes(d.class);
   const isThermo = (d) => !isVent(d) && !isLight(d) && (['thermostat', 'heater'].includes(d.class) || has(d, 'target_temperature'));
   const hasClimateMeasure = (d) => has(d, 'measure_temperature') || has(d, 'measure_humidity') || has(d, 'measure_co2');
@@ -234,11 +242,14 @@
     return zones.map((z) => {
       const ds = byZone[z].sort((a, b) => a.name.localeCompare(b.name, 'da'));
       const anyOn = ds.some((d) => capVal(d, 'onoff'));
-      return `<div class="zone"><div class="zone-head"><span class="zname">${esc(zoneName(z))}</span>
-        ${anyOn ? `<button data-action="zone-off" data-zone="${esc(z)}">Sluk alle</button>` : ''}</div>
+      return `<div class="zone" style="--n:${Math.min(ds.length, 3)};--n2:${Math.min(ds.length, 2)}"><div class="zone-head"><span class="zname">${esc(zoneName(z))}</span>
+        ${anyOn && ds.length > 1 ? `<button data-action="zone-off" data-zone="${esc(z)}">Sluk alle</button>` : ''}</div>
         <div class="lights">${ds.map(lightHTML).join('')}</div></div>`;
     }).join('');
   }
+
+  // "GRILLPLATS Plug (Sofa Lamp)" -> "Sofa Lamp"
+  const lightName = (n) => n.match(/\bplug\b.*\(([^)]+)\)\s*$/i)?.[1] || n;
 
   function lightHTML(d) {
     const on = !!capVal(d, 'onoff');
@@ -247,7 +258,7 @@
     return `<div class="light ${on ? 'on' : ''} ${d.available === false ? 'offline' : ''}">
       <button class="tap" data-action="toggle" data-dev="${d.id}" data-cap="onoff">
         <span class="bulb">${ICON.bulb}</span>
-        <span><div class="lname">${esc(d.name)}</div><div class="lstate">${state}</div></span>
+        <span><div class="lname">${esc(lightName(d.name))}</div><div class="lstate">${state}</div></span>
       </button>
       ${has(d, 'dim') && d.capabilitiesObj.dim.setable !== false ? rangeHTML(d, 'dim') : ''}
     </div>`;
@@ -273,6 +284,7 @@
     const art = cfg.demo ? '' : imageUrl(d);
     return `<div class="card ${d.available === false ? 'offline' : ''}">
       ${list.length > 1 ? `<div class="tabs">${list.map((s) => `<button class="${s.id === d.id ? 'on' : ''}" data-action="speaker" data-id="${s.id}">${capVal(s, 'speaker_playing') ? '<span class="dot"></span>' : ''}${esc(label(s))}</button>`).join('')}</div>` : `<div class="card-title">${esc(d.name)}</div>`}
+      ${radioHTML(d)}
       <div class="np">
         <div class="art" ${art ? `style="background-image:url('${esc(art)}')"` : ''}>${art ? '' : ICON.note}</div>
         <div><div class="track">${esc(capVal(d, 'speaker_track') || (playing ? 'Afspiller' : 'Intet spiller'))}</div>
@@ -287,6 +299,121 @@
         ${has(d, 'volume_mute') ? `<button class="mute" data-action="toggle" data-dev="${d.id}" data-cap="volume_mute" aria-label="Lyd fra">${muted ? ICON.mute : ICON.vol}</button>` : ICON.vol}
         ${rangeHTML(d, 'volume_set')}</div>` : ''}
     </div>`;
+  }
+
+  // ---------- Radio (Sonos-favoritter) ----------
+  const STATIONS = [
+    { key: 'P3', label: 'P3', re: /\bP3\b/i },
+    { key: 'P4', label: 'P4', re: /\bP4\b/i },
+  ];
+  const favCache = {};   // enheds-id -> { card, arg, options }
+  let radioBusy = '';
+
+  function radioHTML(d) {
+    const now = [capVal(d, 'speaker_track'), capVal(d, 'speaker_artist'), capVal(d, 'speaker_album')].filter(Boolean).join(' ');
+    const playing = !!capVal(d, 'speaker_playing');
+    return `<div class="radio">${STATIONS.map((s) => {
+      const on = playing && s.re.test(now);
+      return `<button class="${on ? 'on' : ''} ${radioBusy === s.key ? 'busy' : ''}" data-action="radio" data-station="${s.key}" data-dev="${d.id}" aria-label="Afspil DR ${s.label} i ${esc(d.name)}"><small>DR</small>${s.label}</button>`;
+    }).join('')}</div>`;
+  }
+
+  async function favorites(id) {
+    if (favCache[id]) return favCache[id];
+    const a = api();
+    const load = async (card, arg) => {
+      const r = await a.cardOptions(card, arg);
+      return (favCache[id] = { card, arg, options: Array.isArray(r) ? r : Object.values(r || {}) });
+    };
+    try { return await load(`homey:device:${id}:cloud_play_sonos_favorite`, 'favorite'); }
+    catch (e) { if (e.status === 401 || e.status === 403 || e instanceof TypeError) throw e; }
+    // Kortet hedder noget andet (fx en anden Sonos-app): find det i listen
+    const cards = Object.values((await a.actionCards()) || {});
+    for (const c of cards) {
+      const cid = String(c.id || '');
+      if (!cid.startsWith(`homey:device:${id}:`) || !/favou?rite/i.test(cid)) continue;
+      const arg = (c.args || []).find((x) => x.type === 'autocomplete');
+      if (arg) return load(cid, arg.name);
+    }
+    throw new Error('Højttaleren har intet favorit-kort i Homey');
+  }
+
+  async function playStation(id, key) {
+    const st = STATIONS.find((s) => s.key === key), d = dev(id);
+    if (!st || !d || radioBusy) return;
+    radioBusy = key; render();
+    try {
+      let err;
+      try {
+        const f = await favorites(id);
+        const fav = f.options.find((o) => st.re.test(o.name || ''));
+        if (!fav) { delete favCache[id]; throw new Error(`Fandt ingen Sonos-favorit med "${st.label}". Gem stationen som favorit i Sonos-appen.`); }
+        await api().runCard(f.card, { [f.arg]: fav });
+        toast(`${fav.name} i ${d.name}`);
+      } catch (e) { err = e; }
+      if (err) {
+        // Reserve: et flow, der kan startes, og som har stationen i navnet
+        const fl = S.flows.find((f) => st.re.test(f.name));
+        if (fl) { await api().trigger(fl.kind, fl.id); toast('Startede flowet ' + fl.name); }
+        else if (err.status === 401 || err.status === 403) throw new Error('API-nøglen må ikke starte radioen. Giv den fuld adgang til Flows i Homey.');
+        else throw err;
+      }
+      setTimeout(() => refresh(), 1500);
+    } catch (e) { toast(e instanceof TypeError ? explain(e) : e.message, true); }
+    finally { radioBusy = ''; render(); }
+  }
+
+  // ---------- Elpris ----------
+  const P = { days: {}, day: 'today', hour: null, error: false, last: 0 };
+  const kr = (v) => v.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const hh = (h) => String(h).padStart(2, '0');
+
+  async function refreshPrices() {
+    if (Date.now() - P.last < 5 * 60000) return;
+    P.last = Date.now();
+    const now = new Date(), keys = [ElPris.dayKey(now), ElPris.dayKey(now, 1)];
+    for (const k of Object.keys(P.days)) if (!keys.includes(k)) delete P.days[k];
+    for (const k of keys) {
+      if (P.days[k] || (k === keys[1] && ElPris.hourNow(now) < 13)) continue;
+      try { const r = await api().prices(k); if (r?.length) P.days[k] = r; if (k === keys[0]) P.error = false; }
+      catch { if (k === keys[0]) { P.error = true; P.last = Date.now() - 4 * 60000; } }   // prøv igen om et minut
+    }
+    renderPrice();
+  }
+
+  function renderPrice() {
+    const now = new Date(), kT = ElPris.dayKey(now), kM = ElPris.dayKey(now, 1);
+    const view = (k) => (P.days[k] ? ElPris.analyse(P.days[k], cfg.markup) : null);
+    const today = view(kT), tom = view(kM);
+    const cur = today?.hours.find((h) => h.start <= now && now < h.end);
+    const pill = $('#price-pill');
+    pill.hidden = !cur;
+    if (!cur) {
+      put('price', `<div class="empty">${P.error ? 'Kan ikke hente elprisen lige nu. Prøver igen om lidt.' : 'Henter elpris…'}</div>`);
+      return;
+    }
+    const L = ElPris.LEVELS;
+    const pillHTML = `<i></i><span>${L[cur.level]}</span><b>${kr(cur.total)} kr.</b>`;
+    pill.className = 'pill ' + cur.level;
+    if (last.pill !== pillHTML) { pill.innerHTML = pillHTML; last.pill = pillHTML; }
+
+    if (!tom) P.day = 'today';
+    const shown = P.day === 'tomorrow' ? tom : today;
+    const max = Math.max(...shown.hours.map((h) => h.total));
+    const diff = Math.round((cur.total / today.avg - 1) * 100);
+    const best = ElPris.cheapestWindow([...today.hours, ...(tom?.hours || [])].filter((h) => h.end > now), 3);
+    const sel = P.hour != null ? shown.hours[P.hour] : null;
+    const bestDay = best && best.start >= ElPris.dayStart(tom) ? 'i morgen ' : '';
+    put('price', `<div class="card price ${cur.level}">
+      <div class="price-now"><div><span class="num">${kr(cur.total)}</span> <span class="unit">kr./kWh</span></div>
+        <span class="level">${L[cur.level]} lige nu</span></div>
+      <div class="price-sub"><span>${diff === 0 ? 'Som dagens gennemsnit' : `${Math.abs(diff)} % ${diff < 0 ? 'under' : 'over'} dagens snit`}</span>
+        ${tom ? `<span class="daytabs"><button class="${P.day === 'today' ? 'on' : ''}" data-action="price-day" data-day="today">I dag</button><button class="${P.day === 'tomorrow' ? 'on' : ''}" data-action="price-day" data-day="tomorrow">I morgen</button></span>` : ''}</div>
+      <div class="bars">${shown.hours.map((h, i) => `<button class="bar ${h.level} ${h === cur ? 'now' : ''} ${h.end <= now ? 'past' : ''} ${h === sel ? 'sel' : ''}" data-action="price-hour" data-i="${i}" aria-label="Kl. ${hh(h.hour)}: ${kr(h.total)} kr., ${L[h.level]}"><i style="height:${Math.max(4, (h.total / max) * 100)}%"></i></button>`).join('')}</div>
+      <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+      <div class="price-tip">${sel ? `Kl. ${hh(sel.hour)}–${hh((sel.hour + 1) % 24)}: <b>${kr(sel.total)} kr.</b> (${L[sel.level].toLowerCase()})`
+        : best ? `Billigste 3 timer: <b>${bestDay}kl. ${hh(best.from)}–${hh(best.to)}</b>, ca. ${kr(best.avg)} kr.` : ''}</div>
+    </div>`);
   }
 
   function renderChips(items, action) {
@@ -304,6 +431,7 @@
     put('lights', renderLights(pickList('lights', devs, isLight)));
     put('speakers', renderSpeakers(pickList('speakers', devs, isMusic(devs))));
     put('appliances', renderAppliances(pickList('appliances', devs, isAppliance)));
+    renderPrice();
     put('moods', renderChips(pickList('moods', moodList(), () => true), 'mood'));
     put('flows', renderChips(pickList('flows', S.flows, () => true), 'flow'));
   }
@@ -336,7 +464,7 @@
   }
   function explain(e) {
     if (e.status === 401 || e.status === 403) return 'Homey afviste API-nøglen. Tjek nøglen og dens rettigheder.';
-    if (e instanceof TypeError) return 'Kan ikke nå Homey. Tjek adressen, og at iPad’en er på samme netværk.';
+    if (e instanceof TypeError) return 'Kan ikke nå Homey. Tjek adressen, og at tabletten er på samme netværk og har lov til at bruge lokalnettet.';
     return 'Fejl: ' + e.message;
   }
   function startPolling() {
@@ -380,11 +508,14 @@
         break;
       }
       case 'speaker': S.speaker = el.dataset.id; render(); break;
+      case 'radio': playStation(id, el.dataset.station); break;
+      case 'price-day': P.day = el.dataset.day; P.hour = null; renderPrice(); break;
+      case 'price-hour': { const i = Number(el.dataset.i); P.hour = P.hour === i ? null : i; renderPrice(); break; }
       case 'mood': fire(el, () => api().setMood(el.dataset.id)); break;
       case 'flow': fire(el, () => api().trigger(el.dataset.kind, el.dataset.id)); break;
       case 'open-settings': openSettings(); break;
       case 'test': testConnection(); break;
-      case 'demo': cfg.demo = true; save(); $('#settings').close(); S.lastSlow = 0; startPolling(); toast('Demo-tilstand — ingen rigtige enheder styres'); break;
+      case 'demo': cfg.demo = true; save(); $('#settings').close(); S.lastSlow = 0; P.days = {}; P.last = 0; refreshPrices(); startPolling(); toast('Demo-tilstand — ingen rigtige enheder styres'); break;
       case 'save': saveSettings(); break;
       case 'reset': if (confirmReset()) { localStorage.removeItem(STORE_KEY); location.reload(); } break;
     }
@@ -426,6 +557,7 @@
     $('#cfg-address').value = cfg.demo && !cfg.address ? '' : cfg.address;
     $('#cfg-token').value = cfg.token;
     $('#cfg-night').checked = cfg.night;
+    $('#cfg-markup').value = cfg.markup || '';
     $('#test-result').textContent = '';
     buildPickers();
     $('#settings').showModal();
@@ -467,6 +599,7 @@
     const tok = $('#cfg-token').value.trim();
     const changedConn = addr !== cfg.address || tok !== cfg.token;
     cfg.address = addr; cfg.token = tok; cfg.night = $('#cfg-night').checked;
+    cfg.markup = parseFloat($('#cfg-markup').value.replace(',', '.')) || 0;
     if (changedConn && addr && tok) cfg.demo = false;
     document.querySelectorAll('details.picker').forEach((det) => {
       const ids = [...det.querySelectorAll('input:checked')].map((i) => i.value);
@@ -476,7 +609,7 @@
     save();
     $('#settings').close();
     Object.keys(last).forEach((k) => delete last[k]);
-    if (changedConn) { S.devices = {}; S.lastSlow = 0; startPolling(); } else render();
+    if (changedConn) { S.devices = {}; S.lastSlow = 0; P.days = {}; P.last = 0; refreshPrices(); startPolling(); } else render();
     toast('Gemt');
   }
 
@@ -500,5 +633,8 @@
   setInterval(tick, 1000); tick();
 
   // ---------- Start ----------
+  refreshPrices();
+  setInterval(refreshPrices, 60000);
+  setInterval(renderPrice, 30000);   // skift time uden at vente på data
   if (cfg.demo || (cfg.address && cfg.token)) startPolling(); else { setStatus(false); showFirstRun(); }
 })();

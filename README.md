@@ -2,7 +2,7 @@
 
 Et fuldskærms-kontrolpanel til en iPad på væggen. Det taler direkte med din Homey Pro over Homeys Web API og har ingen server, ingen build og ingen afhængigheder.
 
-**Indhold:** ur og dato · klima og ventilation (Komfovent, temperatur, fugt, CO₂) · lys pr. rum med lysdæmper · Sonos (afspil/pause, skip, lydstyrke, flere højttalere) · stemninger (moods) · flows, der kan startes · dæmpet skærm om natten.
+**Indhold:** ur og dato · klima og ventilation (Komfovent, temperatur, fugt, CO₂) · lys pr. rum med lysdæmper · Sonos (afspil/pause, skip, lydstyrke, flere højttalere) · radioknapper til DR P3 og P4 · elpris med billig/normal/dyr · stemninger (moods) · flows, der kan startes · dæmpet skærm om natten.
 
 Prøv det uden Homey: åbn `index.html?demo`.
 
@@ -14,7 +14,7 @@ Prøv det uden Homey: åbn `index.html?demo`.
 2. Kald den fx `Vægpanel`, og giv den kun de rettigheder, panelet skal bruge:
    - Devices (læse + styre)
    - Zones (læse)
-   - Flows (læse + starte)
+   - Flows (fuld adgang, ikke kun "starte": P3/P4-knapperne kører Sonos-kortet direkte)
    - Moods (læse + aktivere)
 3. Kopiér nøglen med det samme. Homey viser den kun én gang.
 
@@ -63,6 +63,13 @@ Alle kald sendes med headeren `Authorization: Bearer <API-nøgle>`.
 - **Klima:** Komfovent-enheden vises som et stort kort. Panelet bygger selv knapper ud fra enhedens egenskaber: valglister bliver til knapper, ønsket temperatur får +/−, og tal-værdier får en skyder. Det virker derfor med det, din Komfovent-app udstiller, uden at noget er kodet fast.
 - **Flows:** Kun flows, der kan startes manuelt, vises. Det er dem, der har kortet *"Dette flow er startet"*.
 
+- **Radio:** P3 og P4 spiller Sonos-favoritten med "P3" eller "P4" i navnet på den højttaler, der er valgt. Findes den ikke, startes et flow med "P3"/"P4" i navnet.
+- **Elpris:** spotpris for DK1 fra [Elprisen lige nu.dk](https://www.elprisenligenu.dk) + nettarif (Konstant) + Energinet + elafgift, med moms. Dagens billigste tredjedel er *Billig*, den dyreste er *Dyr*. Er forskellen på dagen under 15 øre, står alt som *Normal*. Satserne står øverst i `elpris.js` og skal opdateres, når de ændres. Sommersatserne er fra 2026.
+
+## Android-tablet
+
+Åbn adressen i Chrome, og vælg *Føj til startskærm*. Spørger Chrome, om siden må finde enheder på dit lokale netværk, så tryk **Tillad**. Ellers kan panelet ikke nå Homey.
+
 ## Fejlfinding
 
 - **"Kan ikke nå Homey"**: Tjek, at iPad'en er på samme Wi-Fi som Homey, og at IP-adressen er rigtig. Prøv `https://<ip-med-bindestreger>.homey.homeylocal.com/api/manager/devices/device/` direkte i Safari. Svarer den med *401*, er forbindelsen i orden.
@@ -75,6 +82,7 @@ Alle kald sendes med headeren `Authorization: Bearer <API-nøgle>`.
 ```
 index.html            layout
 style.css             design (mørkt tema, store trykflader)
+elpris.js             elpris, tariffer og billig/dyr-beregning
 app.js                logik, API-kald, indstillinger
 demo.js               falske data til ?demo
 manifest.webmanifest  fuldskærm på hjemmeskærmen
