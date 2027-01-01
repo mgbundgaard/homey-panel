@@ -77,6 +77,8 @@ Alle kald sendes med headeren `Authorization: Bearer <API-nøgle>`.
 - **Uden for hjemmet:** Brug adressen `https://<homey-id>.connect.athom.com` i stedet.
 - **Enhed vises ikke:** Vælg den manuelt under ⚙ → *Hvad skal vises?*.
 
+> Retter du i filerne, så skift også `?v=…` i `index.html`, så tabletten ikke bruger gamle, gemte filer.
+
 ## Filer
 
 ```
