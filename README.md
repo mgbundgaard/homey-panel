@@ -66,6 +66,10 @@ Alle kald sendes med headeren `Authorization: Bearer <API-nøgle>`.
 - **Radio:** P3 og P4 spiller Sonos-favoritten med "P3" eller "P4" i navnet på den højttaler, der er valgt. Findes den ikke, startes et flow med "P3"/"P4" i navnet.
 - **Elpris:** spotpris for DK1 fra [Elprisen lige nu.dk](https://www.elprisenligenu.dk) + nettarif (Konstant) + Energinet + elafgift, med moms. Dagens billigste tredjedel er *Billig*, den dyreste er *Dyr*. Er forskellen på dagen under 15 øre, står alt som *Normal*. Satserne står øverst i `elpris.js` og skal opdateres, når de ændres. Sommersatserne er fra 2026.
 
+- **Kendte enheder** (Komfovent C6M, STARKVIND, Dreame, Navimow, LG-tørretumbler, Home Connect) har egne danske kort i `app.js`. Andre enheder får et kort med de vigtigste felter.
+- Start af støvsuger, plæneklipper og tørretumbler kræver to tryk.
+- Flows med "→" i navnet skjules, medmindre du selv vælger dem under ⚙.
+
 ## Android-tablet
 
 Åbn adressen i Chrome, og vælg *Føj til startskærm*. Spørger Chrome, om siden må finde enheder på dit lokale netværk, så tryk **Tillad**. Ellers kan panelet ikke nå Homey.

@@ -138,10 +138,13 @@
   function unitOf(d, cap) { return d.capabilitiesObj?.[cap]?.units || ({ measure_temperature: '°', target_temperature: '°', measure_humidity: '%', measure_co2: 'ppm' }[cap] || ''); }
   function titleOf(d, cap) { return d.capabilitiesObj?.[cap]?.title || cap; }
 
+  // Homey gemmer mange procenter som 0–1
+  const isFraction = (o, cap) => cap === 'dim' || cap === 'volume_set' || (o.max === 1 && (o.min ?? 0) >= 0 && (o.min === 0 || o.units === '%'));
+
   function rangeHTML(d, cap, cls = '') {
     const o = d.capabilitiesObj[cap];
-    const isDim = cap === 'dim' || cap === 'volume_set' || (o.min === 0 && o.max === 1);
-    const min = isDim ? 0 : (o.min ?? 0), max = isDim ? 100 : (o.max ?? 100);
+    const isDim = isFraction(o, cap);
+    const min = isDim ? Math.round((o.min ?? 0) * 100) : (o.min ?? 0), max = isDim ? 100 : (o.max ?? 100);
     const step = isDim ? 1 : (o.step ?? 1);
     const raw = capVal(d, cap) ?? min;
     const v = isDim ? Math.round(raw * 100) : raw;
@@ -150,13 +153,118 @@
       style="--pct:${pct}%" data-dev="${d.id}" data-cap="${cap}" data-scale="${isDim ? 100 : 1}">`;
   }
 
+  // ---------- Danske kort til kendte enheder ----------
+  const DA = {
+    vacuum: { cleaning: 'Gør rent', spot_cleaning: 'Pletrengøring', stopped: 'Stoppet', docked: 'I dock', charging: 'Oplader' },
+    mower: { idle: 'Klar', mowing: 'Slår græs', paused: 'På pause', docked: 'I ladestation', charging: 'Oplader', returning: 'Kører hjem', error: 'Fejl', unknown: 'Ukendt' },
+    dryer: { POWER_OFF: 'Slukket', INITIAL: 'Klar', DETECTING: 'Måler tøjet', PAUSE: 'På pause', COOLING: 'Køler ned', RUNNING: 'Tørrer', WRINKLE_CARE: 'Antikrøl', END: 'Færdig', RESERVED: 'Udskudt start', ERROR: 'Fejl' },
+    vent: { away: 'Ude', normal: 'Normal', intensive: 'Intensiv', boost: 'Boost' },
+  };
+  const numCap = (d, c) => { const v = capVal(d, c); return typeof v === 'number' ? v : null; };
+  const isTime = (t) => typeof t === 'string' && /[1-9]/.test(t);
+  const pctCap = (d, c) => (numCap(d, c) == null ? null : Math.round(numCap(d, c)));
+
+  const switchHTML = (d, cap, label = 'Tænd/sluk') => `<button class="switch ${capVal(d, cap) ? 'on' : ''}" data-action="toggle" data-dev="${d.id}" data-cap="${cap}" aria-label="${label}"></button>`;
+  const switchRow = (d, cap, label) => (has(d, cap) ? `<div class="ctl-row"><span>${label}</span>${switchHTML(d, cap, label)}</div>` : '');
+  const sliderRow = (d, cap, label, text) => (has(d, cap) ? `<div class="ctl"><div class="ctl-label"><span>${label}</span><span class="rv">${text}</span></div>${rangeHTML(d, cap, 'climate-range')}</div>` : '');
+  const measure = (v, unit, label) => (v == null ? '' : `<div class="measure"><div class="v">${fmt(v)}${unit}</div><div class="l">${label}</div></div>`);
+  const alarmHTML = (t) => `<div class="alarm">⚠ ${esc(t)}</div>`;
+  const noteHTML = (t) => `<div class="note">${esc(t)}</div>`;
+
+  // Handlingsknapper. "confirm" kræver to tryk, så en maskine ikke startes ved et uheld.
+  let armed = '';
+  function actsHTML(d, acts) {
+    const list = acts.filter((a) => a && has(d, a.cap));
+    return list.length ? `<div class="acts">${list.map((a) => {
+      const key = `${d.id}:${a.cap}:${a.value ?? ''}`;
+      return `<button class="${armed === key ? 'armed' : ''}" data-action="act" data-dev="${d.id}" data-cap="${a.cap}" data-value="${a.value ?? ''}" data-key="${key}" ${a.confirm ? 'data-confirm="1"' : ''}>${armed === key ? 'Tryk igen' : a.label}</button>`;
+    }).join('')}</div>` : '';
+  }
+  function shell(d, title, right, body) {
+    return `<div class="card ${d.available === false ? 'offline' : ''}"><div class="card-title"><span>${esc(title)}</span>${right}</div>${d.available === false ? noteHTML('Ingen forbindelse') : body}</div>`;
+  }
+  const stateTag = (t, active) => `<span class="tag ${active ? 'on' : ''}">${esc(t)}</span>`;
+  const battery = (d) => (pctCap(d, 'measure_battery') == null ? '' : `Batteri ${pctCap(d, 'measure_battery')} %`);
+
+  function ventCard(d) {
+    const mode = capVal(d, 'komfovent_control_mode');
+    const filter = pctCap(d, 'komfovent_filter_percent'), alarms = numCap(d, 'komfovent_alarm_count');
+    const flow = numCap(d, 'measure_komfovent_flow_supply'), target = numCap(d, 'measure_temperature.target');
+    const info = [flow != null ? `Luft ${fmt(flow, 0)} m³/h` : '', target != null ? `mål ${fmt(target)}°` : '', numCap(d, 'measure_power') != null ? `${fmt(numCap(d, 'measure_power'), 0)} W` : ''].filter(Boolean).join(' · ');
+    return shell(d, 'Ventilation', switchHTML(d, 'onoff'), `
+      <div class="measures">${measure(numCap(d, 'measure_temperature.outdoor'), '°', 'Udeluft')}${measure(numCap(d, 'measure_temperature.supply'), '°', 'Indblæsning')}${measure(numCap(d, 'measure_temperature.extract'), '°', 'Udsugning')}${measure(numCap(d, 'measure_humidity.panel1'), '%', 'Fugt')}</div>
+      ${info ? noteHTML(info) : ''}
+      <div class="ctl"><div class="seg four">${(d.capabilitiesObj.komfovent_control_mode.values || []).map((v) => `<button class="${mode === v.id ? 'on' : ''}" data-action="set" data-dev="${d.id}" data-cap="komfovent_control_mode" data-value="${esc(v.id)}" data-type="enum">${esc(DA.vent[v.id] || v.title?.da || v.title?.en || v.title || v.id)}</button>`).join('')}</div></div>
+      ${sliderRow(d, 'komfovent_linked_target', 'Luftmængde', Math.round((numCap(d, 'komfovent_linked_target') ?? 0) * 100) + '%')}
+      ${switchRow(d, 'komfovent_heating_allowed', 'Elvarme')}
+      ${filter != null && filter <= 10 ? alarmHTML(filter === 0 ? 'Filteret er brugt op (0 % tilbage)' : `Filteret skal snart skiftes (${filter} % tilbage)`) : ''}
+      ${capVal(d, 'alarm_generic') ? alarmHTML(alarms > 1 ? `${alarms} alarmer på anlægget` : 'Alarm på anlægget') : ''}`);
+  }
+
+  function purifierCard(d) {
+    const on = !!capVal(d, 'onoff'), auto = !!capVal(d, 'onoff.auto_mode');
+    return shell(d, 'Luftrenser', switchHTML(d, 'onoff'), `
+      ${on ? `${capVal(d, 'measure_air_quality') ? noteHTML('Luftkvalitet: ' + capVal(d, 'measure_air_quality')) : ''}${switchRow(d, 'onoff.auto_mode', 'Automatisk')}${auto ? '' : sliderRow(d, 'fan_speed', 'Hastighed', fmt(numCap(d, 'fan_speed'), 0))}` : noteHTML('Slukket')}
+      ${capVal(d, 'alarm_replace_filter') ? alarmHTML('Skift filter') : ''}`);
+  }
+
+  function vacuumCard(d) {
+    const st = capVal(d, 'vacuumcleaner_state'), busy = /cleaning/.test(st || '');
+    const worn = [['dreame_main_brush_left', 'hovedbørste'], ['dreame_side_brush_left', 'sidebørste'], ['dreame_filter_left', 'filter'], ['dreame_sensor_dirty_left', 'sensorer']].filter(([c]) => pctCap(d, c) != null && pctCap(d, c) <= 5).map(([, n]) => n);
+    const warn = [['alarm_tank_empty', 'Vandtanken er tom'], ['alarm_generic.dirty_water', 'Tøm det beskidte vand'], ['alarm_bin_full', 'Støvposen er fuld'], ['alarm_stuck', 'Sidder fast'], ['alarm_problem', 'Der er et problem'], ['alarm_generic.detergent', 'Mangler sæbe']].filter(([c]) => capVal(d, c) === true);
+    const err = capVal(d, 'dreame_error');
+    return shell(d, 'Støvsuger', stateTag(DA.vacuum[st] || st || '–', busy), `
+      ${noteHTML([battery(d), busy && pctCap(d, 'dreame_cleaning_progress') != null ? `${pctCap(d, 'dreame_cleaning_progress')} % færdig` : ''].filter(Boolean).join(' · '))}
+      ${actsHTML(d, [busy ? { cap: 'vacuumcleaner_state', value: 'stopped', label: 'Stop' } : { cap: 'vacuumcleaner_state', value: 'cleaning', label: 'Start', confirm: true }, { cap: 'vacuumcleaner_state', value: 'docked', label: 'Til dock' }])}
+      ${warn.map(([, t]) => alarmHTML(t)).join('')}${err && !/^none$/i.test(err) ? alarmHTML('Fejl: ' + err) : ''}
+      ${worn.length ? noteHTML('Trænger til skift/rens: ' + worn.join(', ')) : ''}`);
+  }
+
+  function mowerCard(d) {
+    const st = capVal(d, 'mower_state'), paused = st === 'paused', busy = st === 'mowing';
+    return shell(d, 'Plæneklipper', stateTag(DA.mower[st] || st || '–', busy), `
+      ${noteHTML(battery(d))}
+      ${actsHTML(d, [busy ? { cap: 'pause_button', label: 'Pause' } : paused ? { cap: 'resume_button', label: 'Fortsæt', confirm: true } : { cap: 'start_button', label: 'Start', confirm: true }, { cap: 'dock_button', label: 'Kør hjem' }])}
+      ${st === 'error' ? alarmHTML('Plæneklipperen melder fejl') : ''}`);
+  }
+
+  function dryerCard(d) {
+    const st = capVal(d, 'lg_dryer_current_state'), off = !st || st === 'POWER_OFF';
+    const remote = String(capVal(d, 'lg_remote_control_enabled')) === 'true', left = capVal(d, 'lg_remain_time');
+    const busy = ['RUNNING', 'COOLING', 'DETECTING', 'WRINKLE_CARE'].includes(st);
+    return shell(d, 'Tørretumbler', stateTag(DA.dryer[st] || st || 'Slukket', busy), `
+      ${!off && isTime(left) ? noteHTML(`${left} tilbage`) : ''}
+      ${remote && !off ? actsHTML(d, [busy ? { cap: 'lg_dryer_operation_mode', value: 'STOP', label: 'Pause' } : { cap: 'lg_dryer_operation_mode', value: 'START', label: 'Start', confirm: true }]) : ''}
+      ${capVal(d, 'alarm_generic') ? alarmHTML('Tørretumbleren melder fejl') : ''}`);
+  }
+
+  function dishwasherCard(d) {
+    const on = !!capVal(d, 'onoff'), lost = /lost|retry/i.test(d.warningMessage || '');
+    const left = capVal(d, 'bshc_string.remaining_time'), prog = capVal(d, 'bshc_string.progress');
+    const busy = on && !!prog && !/^(0|100)\s*%?$/.test(prog);
+    return shell(d, 'Opvaskemaskine', stateTag(busy ? 'Vasker' : on ? 'Tændt' : 'Slukket', busy), `
+      ${busy ? noteHTML([isTime(left) ? `${left} tilbage` : '', prog].filter(Boolean).join(' · ')) : ''}
+      ${lost ? noteHTML('Home Connect svarer ikke lige nu') : capVal(d, 'alarm_contact') ? noteHTML('Lågen er åben') : ''}`);
+  }
+
+  function deviceCard(d, compact) {
+    if (has(d, 'komfovent_control_mode')) return ventCard(d);
+    if (has(d, 'onoff.auto_mode') && has(d, 'fan_speed')) return purifierCard(d);
+    if (has(d, 'vacuumcleaner_state')) return vacuumCard(d);
+    if (has(d, 'mower_state')) return mowerCard(d);
+    if (has(d, 'lg_dryer_current_state')) return dryerCard(d);
+    if (/home-?connect/i.test(driverOf(d)) && /dishwasher|opvask/i.test(driverOf(d) + d.name)) return dishwasherCard(d);
+    return genericCard(d, compact);
+  }
+
+  // Ukendte enheder: kun det vigtigste
   function genericCard(d, compact = false) {
     const caps = d.capabilities || Object.keys(d.capabilitiesObj || {});
     const o = (c) => d.capabilitiesObj[c] || {};
-    const measures = caps.filter((c) => (c.startsWith('measure_') || c.startsWith('meter_')) && typeof capVal(d, c) === 'number' && !(compact && c.startsWith('meter_')));
-    const strings = caps.filter((c) => !o(c).setable && (o(c).type === 'string' || o(c).type === 'enum') && capVal(d, c) != null && capVal(d, c) !== '');
+    const measures = caps.filter((c) => (c.startsWith('measure_') || c.startsWith('meter_')) && typeof capVal(d, c) === 'number' && !c.startsWith('meter_')).slice(0, compact ? 3 : 6);
+    const strings = caps.filter((c) => !o(c).setable && (o(c).type === 'string' || o(c).type === 'enum') && capVal(d, c) != null && capVal(d, c) !== '').slice(0, 3);
     const alarms = caps.filter((c) => c.startsWith('alarm_') && capVal(d, c) === true);
-    const controls = caps.filter((c) => o(c).setable && c !== 'onoff' && !/^button/.test(c) && (!compact || o(c).type !== 'number'));
+    const controls = caps.filter((c) => o(c).setable && c !== 'onoff' && !/button/.test(c) && (!compact || o(c).type !== 'number')).slice(0, 3);
     const enumTitle = (c) => { const v = capVal(d, c); const hit = (o(c).values || []).find((x) => String(x.id) === String(v)); return hit ? (hit.title?.da || hit.title?.en || hit.title) : v; };
     return `<div class="card ${d.available === false ? 'offline' : ''}">
       <div class="card-title"><span>${esc(d.name)}</span>
@@ -173,7 +281,7 @@
     const t = capVal(d, 'measure_temperature'), tg = capVal(d, 'target_temperature'), h = capVal(d, 'measure_humidity');
     const o = d.capabilitiesObj.target_temperature || {};
     const step = o.step || 0.5;
-    const heating = tg != null && t != null && tg > t + 0.2;
+    const heating = has(d, 'is_heating') ? !!capVal(d, 'is_heating') : tg != null && t != null && tg > t + 0.2;
     return `<div class="sensor thermo ${heating ? 'heating' : ''} ${d.available === false ? 'offline' : ''}">
       <div class="name">${esc(d.name)}</div>
       <div class="big">${typeof t === 'number' ? fmt(t) + '°' : '–'}</div>
@@ -190,7 +298,7 @@
     const vents = list.filter(isVent).sort((a, b) => (/komfovent/i.test(b.name) ? 1 : 0) - (/komfovent/i.test(a.name) ? 1 : 0));
     const thermos = list.filter((d) => !isVent(d) && isThermo(d)).sort((a, b) => a.name.localeCompare(b.name, 'da'));
     const sensors = list.filter((d) => !isVent(d) && !isThermo(d));
-    let html = vents.map((d) => genericCard(d)).join('');
+    let html = vents.map((d) => deviceCard(d)).join('');
     if (thermos.length) html += `<h3 class="sub">Varme</h3><div class="sensors">${thermos.map(thermoHTML).join('')}</div>`;
     if (sensors.length) {
       html += `<div class="sensors" style="margin-top:10px">${sensors.map((d) => {
@@ -205,7 +313,7 @@
 
   function renderAppliances(list) {
     if (!list.length) return '<div class="empty">Ingen apparater valgt.</div>';
-    return `<div class="appl">${list.map((d) => genericCard(d, true)).join('')}</div>`;
+    return `<div class="appl">${list.map((d) => deviceCard(d, true)).join('')}</div>`;
   }
 
   function controlHTML(d, cap) {
@@ -228,7 +336,7 @@
     }
     if (o.type === 'number') {
       const v = capVal(d, cap);
-      const shown = (o.min === 0 && o.max === 1) ? Math.round((v ?? 0) * 100) + '%' : fmt(v) + esc(unitOf(d, cap));
+      const shown = isFraction(o, cap) ? Math.round((v ?? 0) * 100) + '%' : fmt(v) + esc(unitOf(d, cap));
       return `<div class="ctl"><div class="ctl-label"><span>${label}</span><span class="rv">${shown}</span></div>${rangeHTML(d, cap, 'climate-range')}</div>`;
     }
     return '';
@@ -287,7 +395,7 @@
       ${radioHTML(d)}
       <div class="np">
         <div class="art" ${art ? `style="background-image:url('${esc(art)}')"` : ''}>${art ? '' : ICON.note}</div>
-        <div><div class="track">${esc(capVal(d, 'speaker_track') || (playing ? 'Afspiller' : 'Intet spiller'))}</div>
+        <div><div class="track">${esc(String(capVal(d, 'speaker_track') || '').replace(/^\s*\/\s*/, '') || (playing ? 'Afspiller' : 'Intet spiller'))}</div>
         <div class="artist">${esc(capVal(d, 'speaker_artist') || capVal(d, 'speaker_album') || '')}</div></div>
       </div>
       <div class="transport">
@@ -412,9 +520,12 @@
       <div class="bars">${shown.hours.map((h, i) => `<button class="bar ${h.level} ${h === cur ? 'now' : ''} ${h.end <= now ? 'past' : ''} ${h === sel ? 'sel' : ''}" data-action="price-hour" data-i="${i}" aria-label="Kl. ${hh(h.hour)}: ${kr(h.total)} kr., ${L[h.level]}"><i style="height:${Math.max(4, (h.total / max) * 100)}%"></i></button>`).join('')}</div>
       <div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
       <div class="price-tip">${sel ? `Kl. ${hh(sel.hour)}–${hh((sel.hour + 1) % 24)}: <b>${kr(sel.total)} kr.</b> (${L[sel.level].toLowerCase()})`
-        : best ? `Billigste 3 timer: <b>${bestDay}kl. ${hh(best.from)}–${hh(best.to)}</b>, ca. ${kr(best.avg)} kr.` : ''}</div>
+        : best ? `Billigste 3 timer: <b>${best.start <= now ? `nu til kl. ${hh(best.to)}` : `${bestDay}kl. ${hh(best.from)}–${hh(best.to)}`}</b>, ca. ${kr(best.avg)} kr.` : ''}</div>
     </div>`);
   }
+
+  // Flows med "→" i navnet er hjælpe-flows til fysiske knapper og vises kun, hvis man selv vælger dem
+  const autoFlow = (f) => !/→|->/.test(f.name);
 
   function renderChips(items, action) {
     if (!items.length) return '<div class="empty">Ingen fundet.</div>';
@@ -432,8 +543,11 @@
     put('speakers', renderSpeakers(pickList('speakers', devs, isMusic(devs))));
     put('appliances', renderAppliances(pickList('appliances', devs, isAppliance)));
     renderPrice();
-    put('moods', renderChips(pickList('moods', moodList(), () => true), 'mood'));
-    put('flows', renderChips(pickList('flows', S.flows, () => true), 'flow'));
+    const moods = pickList('moods', moodList(), () => true), flows = pickList('flows', S.flows, autoFlow);
+    $('#moods-h').hidden = $('#moods').hidden = !moods.length;
+    $('#flows-h').hidden = $('#flows').hidden = !flows.length;
+    put('moods', renderChips(moods, 'mood'));
+    put('flows', renderChips(flows, 'flow'));
   }
 
   // ---------- Hentning ----------
@@ -501,6 +615,18 @@
         if (o.min != null) v = Math.max(o.min, v);
         if (o.max != null) v = Math.min(o.max, v);
         setCap(id, cap, Math.round(v * 10) / 10); break;
+      }
+      case 'act': {
+        const key = el.dataset.key;
+        if (el.dataset.confirm && armed !== key) {
+          armed = key; render();
+          setTimeout(() => { if (armed === key) { armed = ''; render(); } }, 4000);
+          break;
+        }
+        armed = ''; render();
+        try { await api().setCap(id, cap, el.dataset.value || true); toast('Sendt'); setTimeout(() => refresh(), 1500); }
+        catch (e) { toast(explain(e), true); }
+        break;
       }
       case 'zone-off': {
         const z = el.dataset.zone;
@@ -571,7 +697,7 @@
       ['speakers', 'Musik', devs, isMusic(devs), (d) => zoneName(d.zone)],
       ['appliances', 'Apparater', devs, isAppliance, (d) => zoneName(d.zone)],
       ['moods', 'Stemninger', moodList(), () => true, () => ''],
-      ['flows', 'Flows', S.flows, () => true, (f) => (f.kind === 'adv' ? 'Avanceret' : '')],
+      ['flows', 'Flows', S.flows, autoFlow, (f) => (f.kind === 'adv' ? 'Avanceret' : '')],
     ];
     if (!devs.length) { $('#pickers').innerHTML = '<p class="muted">Forbind først — så kan du vælge enheder her.</p>'; return; }
     $('#pickers').innerHTML = sections.map(([key, title, items, auto, sub]) => {
@@ -613,7 +739,7 @@
     toast('Gemt');
   }
 
-  function confirmReset() { return window.confirm('Slet adresse, nøgle og alle valg på denne iPad?'); }
+  function confirmReset() { return window.confirm('Slet adresse, nøgle og alle valg på denne enhed?'); }
 
   // ---------- Ur, nat-dæmpning ----------
   function tick() {

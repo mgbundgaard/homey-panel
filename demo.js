@@ -1,6 +1,7 @@
 /* Demo-data, så panelet kan prøves uden en Homey. Bruges kun i demo-tilstand. */
 window.DemoHomey = (() => {
   const num = (title, value, units, extra = {}) => ({ type: 'number', title, value, units, setable: false, ...extra });
+  const bool = (value, setable = false) => ({ type: 'boolean', title: '', value, setable });
   const zones = {
     z1: { name: 'Opholdsstue' }, z2: { name: 'Køkken' }, z3: { name: 'Primært soveværelse' }, z4: { name: 'Gang' },
     z5: { name: 'Børneværelse' }, z6: { name: 'Kontor' }, z7: { name: 'Badeværelse' }, z8: { name: 'Toilet' }, z9: { name: 'Hjem' }, z10: { name: 'Garden' },
@@ -32,21 +33,17 @@ window.DemoHomey = (() => {
     },
   });
   const list = [
-    {
-      id: 'vent', name: 'Komfovent C6/C6M', zone: 'z9', class: 'fan', available: true, driverId: 'homey:app:com.trondole.komfovent-c6m:c6m',
+    { id: 'vent', name: 'Komfovent C6/C6M', zone: 'z9', class: 'fan', available: true, driverId: 'homey:app:com.trondole.komfovent-c6m:komfovent_c6m',
       capabilitiesObj: {
-        onoff: { type: 'boolean', title: 'Tændt', value: true, setable: true },
-        measure_temperature: num('Indblæsning', 20.4, '°C'),
-        measure_humidity: num('Fugt', 41, '%'),
-        measure_power: num('Effekt', 232, 'W'),
-        ventilation_mode: { type: 'enum', title: 'Tilstand', value: 'normal', setable: true,
-          values: [{ id: 'away', title: 'Ude' }, { id: 'normal', title: 'Normal' }, { id: 'intensive', title: 'Intensiv' }, { id: 'boost', title: 'Boost' }] },
-        alarm_filter: { type: 'boolean', title: 'Skift filter', value: false },
-      },
-    },
-    { id: 'pur', name: 'STARKVIND Air Purifier', zone: 'z9', class: 'fan', available: true,
-      capabilitiesObj: { onoff: { type: 'boolean', title: 'Tændt', value: false, setable: true }, measure_pm25: num('PM2.5', 4, 'µg/m³'),
-        fan_mode: { type: 'enum', title: 'Hastighed', value: 'auto', setable: true, values: [{ id: 'auto', title: 'Auto' }, { id: '1', title: '1' }, { id: '3', title: '3' }, { id: '5', title: '5' }] } } },
+        onoff: bool(true, true),
+        komfovent_control_mode: { type: 'enum', value: 'normal', setable: true, values: ['away', 'normal', 'intensive', 'boost'].map((id) => ({ id, title: id })) },
+        'measure_temperature.outdoor': num('', 4, '°C'), 'measure_temperature.supply': num('', 18.6, '°C'), 'measure_temperature.extract': num('', 21.7, '°C'), 'measure_temperature.target': num('', 18.5, '°C'),
+        'measure_humidity.panel1': num('', 33, '%'), measure_komfovent_flow_supply: num('', 175, 'm³/h'), measure_power: num('', 143, 'W'),
+        komfovent_linked_target: num('', 0.36, '%', { min: 0.2, max: 1, step: 0.01, setable: true }),
+        komfovent_heating_allowed: bool(true, true), komfovent_filter_percent: num('', 0, '%'), komfovent_alarm_count: num('', 1, ''), alarm_generic: bool(true),
+      } },
+    { id: 'pur', name: 'STARKVIND Air Purifier', zone: 'z9', class: 'fan', available: true, driverId: 'homey:app:com.ikea.tradfri:air_purifier_starkvind',
+      capabilitiesObj: { onoff: bool(false, true), 'onoff.auto_mode': bool(false, true), measure_air_quality: { type: 'string', value: 'Good' }, fan_speed: num('', 20, '', { min: 10, max: 50, step: 5, setable: true }) } },
     thermo('t1', 'Stue', 'z1', 21.8, 22), thermo('t2', 'Soveværelse', 'z3', 19.1, 19), thermo('t3', 'Værelse nummer to', 'z5', 20.6, 21),
     thermo('t4', 'Værelse nummer et', 'z9', 20.2, 20), thermo('t5', 'Forældrebadeværelse', 'z7', 22.4, 23), thermo('t6', 'Badeværelse', 'z8', 21.9, 22),
     thermo('t7', 'Kontor lille', 'z6', 20.8, 21), thermo('t8', 'Gang', 'z4', 20.1, 20),
@@ -58,16 +55,15 @@ window.DemoHomey = (() => {
     speaker('sp1', 'Stue', 'z1', true, 'Kind of Blue — So What', 'Miles Davis', 0.28),
     speaker('sp2', 'Køkken', 'z2', false, '', '', 0.4), speaker('sp3', 'Kontor', 'z6', false, '', '', 0.2),
     speaker('cc', 'Stue', 'z1', false, '', '', 0.5, 'homey:app:com.google.chromecast:chromecast'),
-    { id: 'vac', name: 'L50 Ultra', zone: 'z6', class: 'vacuumcleaner', available: true, driverId: 'homey:app:com.dreame:vacuum',
-      capabilitiesObj: { onoff: { type: 'boolean', title: 'Gør rent', value: false, setable: true }, measure_battery: num('Batteri', 100, '%'),
-        vacuum_status: { type: 'string', title: 'Status', value: 'Oplader' } } },
-    { id: 'mow', name: 'Navimow i206 AWD', zone: 'z9', class: 'other', available: true, driverId: 'homey:app:com.navimow:mower',
-      capabilitiesObj: { onoff: { type: 'boolean', title: 'Slå græs', value: false, setable: true }, measure_battery: num('Batteri', 84, '%'),
-        mower_status: { type: 'string', title: 'Status', value: 'I ladestation' } } },
-    { id: 'dw', name: 'Opvaskemaskine', zone: 'z2', class: 'other', available: true, driverId: 'homey:app:com.homeconnect:dishwasher',
-      capabilitiesObj: { operation_state: { type: 'string', title: 'Status', value: 'Kører' }, remaining_time: { type: 'string', title: 'Tid tilbage', value: '0:42' } } },
-    { id: 'dry', name: 'Tørretumbler', zone: 'z4', class: 'dryer', available: true, driverId: 'homey:app:com.lg.thinq:dryer',
-      capabilitiesObj: { dryer_state: { type: 'string', title: 'Status', value: 'Færdig' } } },
+    { id: 'vac', name: 'L50 Ultra', zone: 'z6', class: 'vacuumcleaner', available: true, driverId: 'homey:app:com.dreame.vacuum.cloud:vacuum',
+      capabilitiesObj: { onoff: bool(false, true), vacuumcleaner_state: { type: 'enum', value: 'charging', setable: true, values: [] }, measure_battery: num('', 100, '%'), dreame_cleaning_progress: num('', 0, '%'),
+        dreame_main_brush_left: num('', 0, '%'), dreame_side_brush_left: num('', 46, '%'), dreame_filter_left: num('', 0, '%'), dreame_sensor_dirty_left: num('', 0, '%'), dreame_error: { type: 'string', value: 'None' }, alarm_tank_empty: bool(true) } },
+    { id: 'mow', name: 'Navimow i206 AWD', zone: 'z10', class: 'other', available: true, driverId: 'homey:app:nl.tomcoonen.navimow:mower',
+      capabilitiesObj: { mower_state: { type: 'enum', value: 'idle' }, measure_battery: num('', 84, '%'), onoff: bool(false, true), start_button: bool(null, true), pause_button: bool(null, true), resume_button: bool(null, true), dock_button: bool(null, true) } },
+    { id: 'dw', name: 'Opvaskemaskine', zone: 'z2', class: 'other', available: true, driverId: 'homey:app:com.home-connect:dishwasher', warningMessage: null,
+      capabilitiesObj: { onoff: bool(true, true), alarm_contact: bool(false), 'bshc_string.remaining_time': { type: 'string', value: '0:42' }, 'bshc_string.progress': { type: 'string', value: '65%' } } },
+    { id: 'dry', name: 'Tørretumbler', zone: 'z4', class: 'dryer', available: true, driverId: 'homey:app:com.lge.thinq.appliance:dryer',
+      capabilitiesObj: { lg_dryer_current_state: { type: 'enum', value: 'POWER_OFF' }, lg_dryer_operation_mode: { type: 'enum', value: null, setable: true }, lg_remote_control_enabled: { type: 'enum', value: 'false' }, lg_remain_time: { type: 'string', value: '00:00' } } },
   ];
   Object.keys(zones).forEach((k) => (zones[k].id = k));
   list.forEach((d) => (d.capabilities = Object.keys(d.capabilitiesObj)));

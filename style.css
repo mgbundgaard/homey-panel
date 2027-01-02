@@ -238,3 +238,30 @@ h3.sub { font-size: 13px; color: var(--muted); font-weight: 600; margin: 6px 4px
 @media (max-width: 900px), (orientation: portrait) {
   .col:nth-child(3) { order: -2; } .col:nth-child(2) { order: -1; }
 }
+
+/* Kort til kendte enheder */
+[hidden] { display: none !important; }
+.card-title > span:first-child { min-width: 0; overflow-wrap: break-word; }
+.tag { flex: none; font-size: 13px; font-weight: 500; color: var(--muted); background: var(--card-2); border-radius: 999px; padding: 4px 10px; }
+.tag.on { background: var(--accent-2); color: #08121e; }
+.note { color: var(--muted); font-size: 14px; }
+.note:empty { display: none; }
+.note + .note, .alarm + .note { margin-top: 8px; }
+.measures { margin-bottom: 8px; }
+.ctl-row { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 15px; }
+.seg.four { display: grid; grid-template-columns: repeat(4, 1fr); }
+.seg.four button { padding: 8px 4px; }
+.acts { display: flex; gap: 8px; margin-top: 12px; }
+.acts button { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card-2); cursor: pointer; font-size: 15px; font-weight: 500; white-space: nowrap; padding: 0 8px; }
+.acts button:active { transform: scale(.97); }
+.acts button.armed { background: var(--accent); border-color: var(--accent); color: #2a1a00; }
+.appl { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.appl .card { display: flex; flex-direction: column; }
+.appl .card-title { margin-bottom: 8px; }
+.appl .acts { margin-top: auto; padding-top: 12px; }
+.sensor { display: flex; flex-direction: column; }
+.sensor .name { white-space: normal; hyphens: auto; line-height: 1.25; }
+.sensor .big { margin-top: auto; }
+.appl .card { padding: 14px; }
+.appl .card-title { font-size: 16px; gap: 6px; }
+.appl .tag { font-size: 12.5px; padding: 4px 9px; }
