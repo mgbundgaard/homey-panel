@@ -90,7 +90,7 @@ window.DemoHomey = (() => {
       if (cap === 'dim' && value > 0 && devices[id].capabilitiesObj.onoff) devices[id].capabilitiesObj.onoff.value = true;
       return wait(null);
     },
-    actionCards: () => wait({ a: { id: 'homey:device:gtv:open_app', args: [{ name: 'app', type: 'autocomplete' }] }, b: { id: 'homey:device:gtv:open_app_link', args: [{ name: 'link', type: 'text' }] } }),
+    actionCards: () => wait({ a: { id: 'homey:device:gtv:open_application', args: [{ name: 'app', type: 'autocomplete' }] }, b: { id: 'homey:device:gtv:open_link', args: [{ name: 'app_link', type: 'text' }] } }),
     cardOptions: () => wait([{ id: '1', name: 'DR P3' }, { id: '2', name: 'DR P4 Østjylland' }, { id: '3', name: 'Morgenmusik' }]),
     runCard: (cardId, args) => {
       if (!args.favorite) return wait(null);

@@ -476,7 +476,7 @@
   const APPS = [
     // DR1-linket er det samme, som flowet "Google TV tændt → DR1 live" bruger
     { key: 'dr1', label: 'DR1', link: 'https://www.dr.dk/drtv/kanal/dr1_20875', play: true },
-    { key: 'tv2', label: 'TV 2 Play', re: /tv ?2/i },
+    { key: 'tv2', label: 'TV 2 Play', re: /^tv ?2 play$/i, pkg: 'dk.tv2.tv2playtv' },
     { key: 'netflix', label: 'Netflix', re: /^netflix$/i, link: 'netflix://' },
     { key: 'youtube', label: 'YouTube', re: /^youtube$/i, link: 'https://www.youtube.com' },
   ];
@@ -490,7 +490,7 @@
     if (TV.cards[id] || TV.loading[id]) return;
     TV.loading[id] = true;
     try {
-      const a = api(), mine = Object.values((await a.actionCards()) || {}).filter((c) => String(c.id).startsWith(`homey:device:${id}:`) && /app/i.test(c.id));
+      const a = api(), mine = Object.values((await a.actionCards()) || {}).filter((c) => String(c.id).startsWith(`homey:device:${id}:`) && /:open_/i.test(c.id));
       const found = { link: null, app: null, options: [] };
       for (const c of mine) {
         const arg = (c.args || []).find((x) => x.type !== 'device');
@@ -510,7 +510,8 @@
   function appTarget(id, app) {
     const c = TV.cards[id];
     if (!c) return null;
-    const opt = app.re && c.app && c.options.find((o) => app.re.test(optName(o)));
+    // Apps, der ikke er på listen, sendes i samme format: navn + pakke-id
+    const opt = app.re && c.app && (c.options.find((o) => app.re.test(optName(o))) || (app.pkg && { name: app.label, id: app.pkg }));
     if (opt) return { card: c.app.card, args: { [c.app.arg]: c.app.type === 'dropdown' ? opt.id : opt } };
     return app.link && c.link ? { card: c.link.card, args: { [c.link.arg]: app.link } } : null;
   }
