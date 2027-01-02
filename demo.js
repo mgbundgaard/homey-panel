@@ -64,6 +64,11 @@ window.DemoHomey = (() => {
       capabilitiesObj: { onoff: bool(true, true), alarm_contact: bool(false), 'bshc_string.remaining_time': { type: 'string', value: '0:42' }, 'bshc_string.progress': { type: 'string', value: '65%' } } },
     { id: 'dry', name: 'Tørretumbler', zone: 'z4', class: 'dryer', available: true, driverId: 'homey:app:com.lge.thinq.appliance:dryer',
       capabilitiesObj: { lg_dryer_current_state: { type: 'enum', value: 'POWER_OFF' }, lg_dryer_operation_mode: { type: 'enum', value: null, setable: true }, lg_remote_control_enabled: { type: 'enum', value: 'false' }, lg_remain_time: { type: 'string', value: '00:00' } } },
+    { id: 'gtv', name: 'Stue Google TV', zone: 'z1', class: 'tv', available: true, driverId: 'homey:app:com.android.tv:remote',
+      capabilitiesObj: { onoff: bool(true, true), current_application: { type: 'string', value: 'dk.dr.tvplayer' }, speaker_playing: bool(true, true), speaker_track: { type: 'string', value: 'TV Avisen' },
+        ...Object.fromEntries(['volume_up', 'volume_down', 'volume_mute', 'key_play', 'key_pause', 'key_rewind', 'key_fast_forward', 'key_cursor_up', 'key_cursor_down', 'key_cursor_left', 'key_cursor_right', 'key_back', 'key_home', 'key_confirm'].map((k) => [k, bool(null, true)])) } },
+    { id: 'sony', name: 'Sony TV Fjernbetjening', zone: 'z1', class: 'tv', available: true, driverId: 'homey:app:com.sony.ir:sony_tv',
+      capabilitiesObj: { onoff: bool(false, true), volume_mute: bool(false, true), volume_up: bool(null, true), volume_down: bool(null, true) } },
   ];
   Object.keys(zones).forEach((k) => (zones[k].id = k));
   list.forEach((d) => (d.capabilities = Object.keys(d.capabilitiesObj)));
@@ -85,9 +90,10 @@ window.DemoHomey = (() => {
       if (cap === 'dim' && value > 0 && devices[id].capabilitiesObj.onoff) devices[id].capabilitiesObj.onoff.value = true;
       return wait(null);
     },
-    actionCards: () => wait({}),
+    actionCards: () => wait({ a: { id: 'homey:device:gtv:open_app', args: [{ name: 'app', type: 'autocomplete' }] }, b: { id: 'homey:device:gtv:open_app_link', args: [{ name: 'link', type: 'text' }] } }),
     cardOptions: () => wait([{ id: '1', name: 'DR P3' }, { id: '2', name: 'DR P4 Østjylland' }, { id: '3', name: 'Morgenmusik' }]),
     runCard: (cardId, args) => {
+      if (!args.favorite) return wait(null);
       const c = devices[cardId.split(':')[2]].capabilitiesObj;
       c.speaker_playing.value = true; c.speaker_track.value = args.favorite.name; c.speaker_artist.value = 'Radio';
       return wait(null);

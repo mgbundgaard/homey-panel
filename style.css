@@ -265,3 +265,16 @@ h3.sub { font-size: 13px; color: var(--muted); font-weight: 600; margin: 6px 4px
 .appl .card { padding: 14px; }
 .appl .card-title { font-size: 16px; gap: 6px; }
 .appl .tag { font-size: 12.5px; padding: 4px 9px; }
+
+/* Google TV */
+.tv-now { color: var(--muted); font-size: 14px; margin: -6px 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.tv-apps button, .tv-row button, .dpad button { border: 1px solid var(--line); background: var(--card-2); border-radius: 12px; min-height: 46px; cursor: pointer; font-size: 15px; font-weight: 500; display: grid; place-items: center; padding: 0 4px; }
+.tv-apps button:active, .tv-row button:active, .dpad button:active { transform: scale(.96); background: var(--line); }
+.tv-apps button.busy { opacity: .55; }
+.tv-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr 6px 1fr 1fr 1fr; gap: 6px; }
+.tv-row button { font-size: 20px; }
+.tv-row button.main { background: var(--text); color: var(--bg); }
+.tv-row svg { width: 22px; height: 22px; }
+.dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.tv-more { display: block; width: 100%; background: none; border: 0; color: var(--muted); font-size: 14px; padding: 12px 0 0; cursor: pointer; }

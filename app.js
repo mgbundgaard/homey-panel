@@ -12,7 +12,7 @@
 
   const defaults = {
     address: '', token: '', demo: false, night: true, markup: 0,
-    pick: { climate: null, lights: null, speakers: null, appliances: null, moods: null, flows: null },
+    pick: { climate: null, lights: null, speakers: null, tv: null, appliances: null, moods: null, flows: null },
   };
   let cfg = load();
 
@@ -471,6 +471,97 @@
     finally { radioBusy = ''; render(); }
   }
 
+  // ---------- Google TV ----------
+  const isGoogleTv = (d) => has(d, 'key_home') && has(d, 'current_application');
+  const APPS = [
+    // DR1-linket er det samme, som flowet "Google TV tændt → DR1 live" bruger
+    { key: 'dr1', label: 'DR1', link: 'https://www.dr.dk/drtv/kanal/dr1_20875', play: true },
+    { key: 'tv2', label: 'TV 2 Play', re: /tv ?2/i },
+    { key: 'netflix', label: 'Netflix', re: /^netflix$/i, link: 'netflix://' },
+    { key: 'youtube', label: 'YouTube', re: /^youtube$/i, link: 'https://www.youtube.com' },
+  ];
+  const APP_NAMES = [[/dk\.dr\./, 'DR TV'], [/tv2/, 'TV 2 Play'], [/netflix/, 'Netflix'], [/youtube/, 'YouTube'], [/launcher/, 'Startskærm'], [/spotify/, 'Spotify'], [/disney/, 'Disney+'], [/hbo|wbd/, 'HBO Max'], [/mediashell|chromecast/, 'Cast']];
+  const appName = (a) => APP_NAMES.find(([re]) => re.test(a))?.[1] || '';
+  const TV = { cards: {}, loading: {}, remote: false, busy: '' };
+  const screenOf = (d) => allDevices().find((x) => x.class === 'tv' && x.id !== d.id && x.zone === d.zone && has(x, 'volume_up'));
+
+  // Find TV'ets kort "Open app" og "Open app link"
+  async function loadTvCards(id) {
+    if (TV.cards[id] || TV.loading[id]) return;
+    TV.loading[id] = true;
+    try {
+      const a = api(), mine = Object.values((await a.actionCards()) || {}).filter((c) => String(c.id).startsWith(`homey:device:${id}:`) && /app/i.test(c.id));
+      const found = { link: null, app: null, options: [] };
+      for (const c of mine) {
+        const arg = (c.args || []).find((x) => x.type !== 'device');
+        if (!arg) continue;
+        if (/link/i.test(c.id) || /link/i.test(arg.name)) found.link = { card: c.id, arg: arg.name };
+        else {
+          found.app = { card: c.id, arg: arg.name, type: arg.type };
+          const r = arg.type === 'autocomplete' ? await a.cardOptions(c.id, arg.name) : arg.values;
+          found.options = Array.isArray(r) ? r : Object.values(r || {});
+        }
+      }
+      TV.cards[id] = found;
+      render();
+    } catch { setTimeout(() => { TV.loading[id] = false; }, 60000); }
+  }
+  const optName = (o) => String(o.name ?? o.title?.da ?? o.title?.en ?? o.title ?? o.label ?? '');
+  function appTarget(id, app) {
+    const c = TV.cards[id];
+    if (!c) return null;
+    const opt = app.re && c.app && c.options.find((o) => app.re.test(optName(o)));
+    if (opt) return { card: c.app.card, args: { [c.app.arg]: c.app.type === 'dropdown' ? opt.id : opt } };
+    return app.link && c.link ? { card: c.link.card, args: { [c.link.arg]: app.link } } : null;
+  }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function openApp(id, key) {
+    const app = APPS.find((a) => a.key === key), t = app && appTarget(id, app), d = dev(id);
+    if (!t || TV.busy) return;
+    TV.busy = key; render();
+    try {
+      if (!capVal(d, 'onoff')) {
+        pending.set(id + ':onoff', { value: true, until: Date.now() + 8000 });
+        await api().setCap(id, 'onoff', true);
+        await sleep(1500);   // kort, så "tændt → DR1"-flowet ikke når at overtage
+      }
+      await api().runCard(t.card, t.args);
+      toast('Åbner ' + app.label);
+      if (app.play) { await sleep(6000); await api().setCap(id, 'key_play', true); }
+    } catch (e) { toast(explain(e), true); }
+    finally { TV.busy = ''; render(); setTimeout(() => refresh(), 1000); }
+  }
+
+  function renderTv(list) {
+    return list.map((d) => {
+      loadTvCards(d.id);
+      const on = !!capVal(d, 'onoff'), playing = !!capVal(d, 'speaker_playing'), scr = screenOf(d), vol = scr || d;
+      const app = appName(String(capVal(d, 'current_application') || ''));
+      const now = on ? [app, app === 'Startskærm' ? '' : capVal(d, 'speaker_track')].filter(Boolean).join(' · ') || 'Tændt' : 'Slukket';
+      const key = (cap, label, aria, dd = d) => (has(dd, cap) ? `<button data-action="key" data-dev="${dd.id}" data-cap="${cap}" aria-label="${aria}">${label}</button>` : '<span></span>');
+      const apps = APPS.filter((a) => appTarget(d.id, a));
+      return shell(d, 'Google TV', switchHTML(d, 'onoff'), `
+        <div class="tv-now">${esc(now)}</div>
+        ${apps.length ? `<div class="tv-apps">${apps.map((a) => `<button class="${TV.busy === a.key ? 'busy' : ''}" data-action="tv-app" data-dev="${d.id}" data-app="${a.key}">${a.label}</button>`).join('')}</div>` : ''}
+        <div class="tv-row">
+          ${key('key_rewind', '⏪︎', 'Spol tilbage')}
+          <button class="main" data-action="key" data-dev="${d.id}" data-cap="${playing ? 'key_pause' : 'key_play'}" aria-label="${playing ? 'Pause' : 'Afspil'}">${playing && on ? ICON.pause : ICON.play}</button>
+          ${key('key_fast_forward', '⏩︎', 'Spol frem')}
+          <i></i>
+          ${key('volume_down', '−', 'Skru ned', vol)}
+          <button data-action="toggle" data-dev="${vol.id}" data-cap="volume_mute" aria-label="Lyd fra">${capVal(vol, 'volume_mute') ? ICON.mute : ICON.vol}</button>
+          ${key('volume_up', '+', 'Skru op', vol)}
+        </div>
+        ${TV.remote ? `<div class="dpad">
+          ${key('key_back', 'Tilbage', 'Tilbage')}${key('key_cursor_up', '▲', 'Op')}${key('key_home', 'Hjem', 'Startskærm')}
+          ${key('key_cursor_left', '◀︎', 'Venstre')}${key('key_confirm', 'OK', 'OK')}${key('key_cursor_right', '▶︎', 'Højre')}
+          <span></span>${key('key_cursor_down', '▼', 'Ned')}${scr ? `<button data-action="toggle" data-dev="${scr.id}" data-cap="onoff" aria-label="Tænd eller sluk TV-skærmen">Skærm</button>` : '<span></span>'}
+        </div>` : ''}
+        <button class="tv-more" data-action="tv-remote">${TV.remote ? 'Skjul piletaster' : 'Vis piletaster'}</button>`);
+    }).join('');
+  }
+
   // ---------- Elpris ----------
   const P = { days: {}, day: 'today', hour: null, error: false, last: 0 };
   const kr = (v) => v.toLocaleString('da-DK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -542,6 +633,9 @@
     put('lights', renderLights(pickList('lights', devs, isLight)));
     put('speakers', renderSpeakers(pickList('speakers', devs, isMusic(devs))));
     put('appliances', renderAppliances(pickList('appliances', devs, isAppliance)));
+    const tvs = pickList('tv', devs, isGoogleTv);
+    $('#tv-h').hidden = $('#tv').hidden = !tvs.length;
+    put('tv', renderTv(tvs));
     renderPrice();
     const moods = pickList('moods', moodList(), () => true), flows = pickList('flows', S.flows, autoFlow);
     $('#moods-h').hidden = $('#moods').hidden = !moods.length;
@@ -616,6 +710,9 @@
         if (o.max != null) v = Math.min(o.max, v);
         setCap(id, cap, Math.round(v * 10) / 10); break;
       }
+      case 'key': try { await api().setCap(id, cap, true); if (/play|pause/.test(cap)) setTimeout(() => refresh(), 800); } catch (e) { toast(explain(e), true); } break;
+      case 'tv-app': openApp(id, el.dataset.app); break;
+      case 'tv-remote': TV.remote = !TV.remote; render(); break;
       case 'act': {
         const key = el.dataset.key;
         if (el.dataset.confirm && armed !== key) {
@@ -695,6 +792,7 @@
       ['climate', 'Klima & ventilation', devs, isClimate, (d) => zoneName(d.zone)],
       ['lights', 'Lys', devs, isLight, (d) => zoneName(d.zone)],
       ['speakers', 'Musik', devs, isMusic(devs), (d) => zoneName(d.zone)],
+      ['tv', 'TV', devs.filter((d) => isGoogleTv(d)), isGoogleTv, (d) => zoneName(d.zone)],
       ['appliances', 'Apparater', devs, isAppliance, (d) => zoneName(d.zone)],
       ['moods', 'Stemninger', moodList(), () => true, () => ''],
       ['flows', 'Flows', S.flows, autoFlow, (f) => (f.kind === 'adv' ? 'Avanceret' : '')],
@@ -735,7 +833,7 @@
     save();
     $('#settings').close();
     Object.keys(last).forEach((k) => delete last[k]);
-    if (changedConn) { S.devices = {}; S.lastSlow = 0; P.days = {}; P.last = 0; refreshPrices(); startPolling(); } else render();
+    if (changedConn) { S.devices = {}; S.lastSlow = 0; TV.cards = {}; TV.loading = {}; P.days = {}; P.last = 0; refreshPrices(); startPolling(); } else render();
     toast('Gemt');
   }
 
